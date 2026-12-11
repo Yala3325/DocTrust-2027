@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import logging
 import os
@@ -75,16 +76,12 @@ def sanitize_filename(filename: str) -> str:
 
 
 def check_ocr_availability() -> Tuple[bool, str]:
-    """Verify whether EasyOCR and image/PDF dependencies are importable."""
-    try:
-        import easyocr  # noqa: F401
-        import fitz as _fitz  # noqa: F401
-        from PIL import Image as _Image  # noqa: F401
-        import numpy as _np  # noqa: F401
-
-        return True, "EasyOCR and PyMuPDF available"
-    except Exception as exc:
-        return False, f"OCR unavailable: {exc}"
+    """Verify whether EasyOCR and image/PDF dependencies are installed."""
+    required = ("easyocr", "fitz", "PIL", "numpy")
+    missing = [pkg for pkg in required if importlib.util.find_spec(pkg) is None]
+    if missing:
+        return False, f"OCR unavailable: missing {', '.join(missing)}"
+    return True, "EasyOCR and PyMuPDF available"
 
 
 def get_ocr_reader() -> Any:
