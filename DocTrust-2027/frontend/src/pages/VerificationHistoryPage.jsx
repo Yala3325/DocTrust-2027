@@ -185,7 +185,7 @@ export default function VerificationHistoryPage() {
               }
               description={
                 records.length === 0
-                  ? "Documents verified through DocTrust 2027 will be saved and listed here."
+                  ? "Documents verified through GovTrust 2027 will be saved and listed here."
                   : "Try adjusting your search query or filters."
               }
               actionLabel={records.length === 0 ? "Verify Document" : "Reset Filters"}

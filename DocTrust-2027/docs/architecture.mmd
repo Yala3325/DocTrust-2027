@@ -1,0 +1,25 @@
+flowchart TD
+    U["Uploaded Government Document\n(PDF, JPG, JPEG, PNG, TXT <= 10 MB)"] --> A1
+
+    A1["Agent 1: Document Acquisition Agent\nValidates format, size & magic signature;\ngenerates UUID & SHA-256; stores safely"]
+    A1 --> A2
+
+    A2["Agent 2: OCR and Text Extraction Agent\nPyMuPDF page extraction + EasyOCR fallback;\ntext cleaning & extraction error detection"]
+    A2 --> A3
+
+    A3["Agent 3: Information Extraction Agent\nClassifies Aadhaar, PAN, Passport, DL, Educational\nor Income Certificate; structures JSON fields"]
+    A3 --> A4
+
+    A4["Agent 4: Rule Validation Agent\nChecks mandatory fields, Verhoeff Aadhaar checksum,\nPAN/Passport/DL syntax & temporal logic"]
+    A4 --> A5
+
+    KB[("GovTrust RAG Knowledge Base\ngov_document_rules.json\n(Separate from User Uploads)")] -.-> A5
+    DB[("SQLite / PostgreSQL\nverifications table")] -.->|"Historical Baseline"| A5
+
+    A5["Agent 5: Consistency and Fraud Intelligence Agent\nCross-checks contradictions, RAG fraud patterns &\nGemini LLM reasoning; computes 0-100 risk score"]
+    A5 --> A6
+
+    A6["Agent 6: Explainable Decision Generation Agent\nSynthesizes Agents 1-5 into final decision,\nevidence, rationale & reviewer recommendations"]
+    A6 --> OUT
+
+    OUT["Final Document Verification Report\nStructured JSON + Persistent Record + PDF Report"]

@@ -47,10 +47,10 @@ export default function Sidebar({ health, offline, mobileOpen, onClose }) {
               </div>
               <div>
                 <div className="text-lg font-bold tracking-tight text-white leading-none">
-                  DocTrust <span className="text-[#4779EA]">2027</span>
+                  GovTrust <span className="text-[#4779EA]">2027</span>
                 </div>
                 <p className="text-[11px] text-slate-300/80 mt-1 font-medium">
-                  AI Verification Suite
+                  Gov Document AI Suite
                 </p>
               </div>
             </div>
@@ -114,12 +114,12 @@ export default function Sidebar({ health, offline, mobileOpen, onClose }) {
                 </span>
               </div>
               <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/10 text-slate-200">
-                v1.0
+                v2.0
               </span>
             </div>
             <p className="text-[11px] text-slate-300/75 mt-1">
               {isFullyReady
-                ? "4 LangGraph agents ready"
+                ? "6 LangGraph agents ready"
                 : isOnline
                 ? "Configure GEMINI_API_KEY"
                 : "Start FastAPI server"}
@@ -132,10 +132,10 @@ export default function Sidebar({ health, offline, mobileOpen, onClose }) {
             </div>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-white truncate">
-                Security Analyst
+                Verification Officer
               </p>
               <p className="text-xs text-slate-300/75 truncate">
-                Enterprise Reviewer
+                GovTrust Audit Desk
               </p>
             </div>
           </div>

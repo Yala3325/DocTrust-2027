@@ -1,4 +1,4 @@
-"""Database engine and session configuration for DocTrust 2027."""
+"""Database engine and session configuration for GovTrust 2027 (SQLite & PostgreSQL)."""
 
 import os
 from pathlib import Path
@@ -11,13 +11,25 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DATA_DIR") or BASE_DIR)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DATABASE_PATH = DATA_DIR / "doctrust.db"
-DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
 
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    pool_pre_ping=True,
-)
+
+def _resolve_database_url() -> str:
+    env_url = (os.getenv("DATABASE_URL") or "").strip()
+    if env_url:
+        if env_url.startswith("postgres://"):
+            return env_url.replace("postgres://", "postgresql+psycopg2://", 1)
+        return env_url
+    return f"sqlite:///{DATABASE_PATH.as_posix()}"
+
+
+DATABASE_URL = _resolve_database_url()
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
+engine_kwargs = {"pool_pre_ping": True}
+if IS_SQLITE:
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -40,10 +52,15 @@ def init_db() -> None:
 
 
 def check_db_connection() -> bool:
-    """Verify SQLite database connectivity."""
+    """Verify SQLite or PostgreSQL database connectivity."""
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return True
     except Exception:
         return False
+
+
+def get_database_backend_label() -> str:
+    """Return human-readable database backend name without exposing credentials."""
+    return "SQLite (doctrust.db)" if IS_SQLITE else "PostgreSQL (DATABASE_URL)"

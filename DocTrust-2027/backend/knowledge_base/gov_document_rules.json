@@ -1,0 +1,154 @@
+{
+  "version": "1.0.0",
+  "description": "GovTrust 2027 reference knowledge base for government document validation rules and fraud intelligence indicators. Kept strictly separate from uploaded user documents.",
+  "documents": [
+    {
+      "category": "Aadhaar Card",
+      "issuing_authority": "Unique Identification Authority of India (UIDAI)",
+      "mandatory_fields": [
+        "Full Name",
+        "12-digit Aadhaar Number",
+        "Date of Birth or Year of Birth",
+        "Gender",
+        "Address (on full letter/back side)"
+      ],
+      "format_rules": [
+        "Aadhaar number must be exactly 12 numeric digits (often grouped as 4-4-4).",
+        "First digit of a valid Aadhaar number cannot be 0 or 1.",
+        "12th digit is a mathematical Verhoeff checksum digit over the preceding 11 digits.",
+        "VID (Virtual ID), if present, is a 16-digit numeric identifier."
+      ],
+      "fraud_indicators": [
+        "Aadhaar number starting with 0 or 1 or having fewer/more than 12 digits.",
+        "Failed Verhoeff checksum on the 12-digit Aadhaar number (strong indicator of fabricated or OCR-corrupted number).",
+        "Future Date of Birth or impossible age relative to Year of Birth.",
+        "Placeholder strings such as '0000 0000 0000', '1234 5678 9012', or 'XXXX' without masked VID context.",
+        "Mismatch between gender honorific/label and extracted text or inconsistent DOB vs YOB."
+      ],
+      "disclaimer": "Rule checks and Verhoeff checksum validation only verify structural/mathematical consistency and do not confirm active UIDAI registration."
+    },
+    {
+      "category": "PAN Card",
+      "issuing_authority": "Income Tax Department, Government of India (NSDL / Protean / UTIITSL)",
+      "mandatory_fields": [
+        "Permanent Account Number (10-character alphanumeric)",
+        "Cardholder Name",
+        "Father's Name (for individual PAN cards)",
+        "Date of Birth / Incorporation"
+      ],
+      "format_rules": [
+        "PAN format is strictly 10 characters: 5 uppercase letters, 4 digits, 1 uppercase letter ([A-Z]{5}[0-9]{4}[A-Z]).",
+        "4th character denotes holder status: P (Individual), C (Company), H (HUF), A (AOP), B (BOI), G (Government), J (Artificial Juridical Person), L (Local Authority), F (Firm), T (Trust).",
+        "5th character typically matches the first letter of the holder's surname (for individuals) or entity name."
+      ],
+      "fraud_indicators": [
+        "PAN failing the [A-Z]{5}[0-9]{4}[A-Z] structural pattern.",
+        "Invalid 4th-character entity type code not belonging to {P, C, H, A, B, G, J, L, F, T}.",
+        "5th character mismatch against extracted individual surname when 4th character is 'P'.",
+        "Future Date of Birth or missing Father's Name on an individual PAN card.",
+        "Sample or dummy sequences such as 'ABCDE1234F'."
+      ],
+      "disclaimer": "Structural PAN validation checks syntax and character rules only and does not verify live Income Tax Department records."
+    },
+    {
+      "category": "Passport",
+      "issuing_authority": "Ministry of External Affairs / Passport Issuing Authority",
+      "mandatory_fields": [
+        "Passport Number",
+        "Full Name / Given Name & Surname",
+        "Nationality",
+        "Date of Birth",
+        "Date of Issue",
+        "Date of Expiry",
+        "Place of Birth / Issue"
+      ],
+      "format_rules": [
+        "Indian Passport numbers typically consist of 1 uppercase letter followed by 7 digits ([A-Z][0-9]{7}).",
+        "Machine Readable Zone (MRZ), if visible, contains two 44-character lines (TD3 standard) starting with 'P<' followed by country code.",
+        "Date of Issue must precede Date of Expiry, and standard adult validity is typically 10 years (5 years for minors)."
+      ],
+      "fraud_indicators": [
+        "Date of Expiry earlier than or equal to Date of Issue.",
+        "Date of Issue in the future or Date of Birth later than Date of Issue.",
+        "Passport number violating standard alphanumeric length/structure.",
+        "Mismatch between visual inspection zone (VIZ) name/DOB/passport number and MRZ line values when both are extracted.",
+        "Expired passport presented as active."
+      ],
+      "disclaimer": "Passport parsing and MRZ/date checks assess textual consistency only and do not verify Passport Seva or ICAO PKD cryptographic signatures."
+    },
+    {
+      "category": "Driving Licence",
+      "issuing_authority": "State Transport Authority / RTO (Parivahan / Sarathi)",
+      "mandatory_fields": [
+        "Driving Licence Number",
+        "Holder Name",
+        "Date of Birth",
+        "Issue Date and/or Validity (NT / TR)",
+        "Issuing RTO / State Authority",
+        "Address"
+      ],
+      "format_rules": [
+        "Indian Driving Licence numbers follow [A-Z]{2}[0-9]{2}[0-9]{4}[0-9]{7} (2-letter State code + 2-digit RTO code + 4-digit issue year + 7-digit unique number), sometimes formatted with spaces or hyphens.",
+        "Validity period must follow Issue Date and DOB must precede Issue Date by at least 16–18 years."
+      ],
+      "fraud_indicators": [
+        "DL number missing valid 2-letter state prefix or having malformed RTO/year digits.",
+        "Holder age at Date of Issue appears below legal minimum driving age (under 16/18).",
+        "Issue Date after Expiry/Valid-Till date or future Issue Date.",
+        "Year embedded in DL number contradicts extracted Date of Issue year.",
+        "Missing Vehicle Class (e.g., MCWG, LMV) or issuing RTO details."
+      ],
+      "disclaimer": "Driving Licence checks verify format and timeline logic only and do not query live Sarathi/Vahan databases."
+    },
+    {
+      "category": "Educational Certificates",
+      "issuing_authority": "Recognized University, Autonomous College, or State/Central Education Board",
+      "mandatory_fields": [
+        "Student / Candidate Name",
+        "Roll Number / Registration / Enrollment ID",
+        "Institution / University / Board Name",
+        "Program / Degree / Examination Title",
+        "Grades / Marks / CGPA / Percentage / Class",
+        "Issue / Conferral / Result Date"
+      ],
+      "format_rules": [
+        "CGPA/GPA values must fall within the declared scale (e.g., <= 10.0 on a 10-point scale or <= 4.0 on a 4-point scale).",
+        "Percentage scores must lie between 0% and 100%, and subject marks obtained cannot exceed maximum marks.",
+        "Examination / admission year must precede or match graduation/conferral date."
+      ],
+      "fraud_indicators": [
+        "CGPA/GPA or percentage exceeding maximum possible scale (e.g., 11.2/10 or >100%).",
+        "Sum of subject marks contradicting total marks or pass/fail status contradicting scores.",
+        "Future graduation or result declaration date, or reversed start/completion years.",
+        "Placeholder serial numbers ('TBD', 'XXXX') or missing institution/controller signature references.",
+        "Misspelled standard institutional terms or inconsistent student names across sections."
+      ],
+      "disclaimer": "Educational certificate evaluation checks internal academic logic only and does not verify university registrar or DigiLocker NAD records."
+    },
+    {
+      "category": "Income Certificates",
+      "issuing_authority": "Revenue Department / Tehsildar / Mandal Revenue Officer / District Magistrate",
+      "mandatory_fields": [
+        "Applicant / Beneficiary Name",
+        "Annual Income Amount (numeric and/or words)",
+        "Issuing Authority / Revenue Office Designation",
+        "Certificate / Application Number",
+        "Date of Issue and/or Validity Period",
+        "Residential Address (Village/Ward/Tehsil/District)"
+      ],
+      "format_rules": [
+        "Annual income must be a non-negative monetary amount; numeric value and amount in words must match if both appear.",
+        "Income certificates are typically valid for a specific financial year or fixed period (e.g., 6–12 months from Date of Issue).",
+        "Must reference an authorized revenue designation (Tehsildar, Talukdar, Revenue Officer, SDM, etc.)."
+      ],
+      "fraud_indicators": [
+        "Mismatch between numeric annual income figure and income written in words.",
+        "Negative, zero-without-explanation, or implausibly malformed income numbers.",
+        "Missing Certificate/Barcode reference number or missing Revenue Authority designation.",
+        "Expired certificate validity or Date of Issue in the future.",
+        "Inconsistent applicant name, parent/spouse name, or district/tehsil hierarchy."
+      ],
+      "disclaimer": "Income certificate verification evaluates extracted text and rules only and does not query state e-District portals."
+    }
+  ]
+}

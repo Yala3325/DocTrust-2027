@@ -1,47 +1,46 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Sparkles, ShieldAlert, Play } from "lucide-react";
+import { ShieldAlert, Play } from "lucide-react";
 
 import { verifyDocumentStream } from "../services/api";
 import { useToast } from "../components/ToastNotification";
 import PageHeader from "../components/PageHeader";
 import UploadDropzone from "../components/UploadDropzone";
-import AgentStatusCard from "../components/AgentStatusCard";
+import SixAgentPipeline, { SIX_AGENTS_CONFIG } from "../components/SixAgentPipeline";
 
-const INITIAL_AGENTS = [
-  {
-    key: "classification",
-    stepNumber: 1,
-    title: "Document Classification",
-    description: "Identifies category, purpose, and key extracted fields.",
-    status: "waiting",
-    detail: null,
-  },
-  {
-    key: "fraud_detection",
-    stepNumber: 2,
-    title: "Fraud Detection",
-    description: "Analyzes suspicious indicators, anomalies, and evidence.",
-    status: "waiting",
-    detail: null,
-  },
-  {
-    key: "consistency_verification",
-    stepNumber: 3,
-    title: "Consistency Verification",
-    description: "Validates missing fields, dates, totals, and contradictions.",
-    status: "waiting",
-    detail: null,
-  },
-  {
-    key: "explainable_ai",
-    stepNumber: 4,
-    title: "Explainable AI",
-    description: "Synthesizes final risk score, rationale, and recommendations.",
-    status: "waiting",
-    detail: null,
-  },
-];
+function createInitialAgentStates() {
+  const initial = {};
+  for (const agent of SIX_AGENTS_CONFIG) {
+    initial[agent.key] = { status: "waiting", detail: null };
+  }
+  return initial;
+}
+
+function buildAgentDetail(agentKey, status, payload) {
+  if (status === "failed") {
+    return payload?.error || "Agent execution failed.";
+  }
+  if (status !== "completed" || !payload) {
+    return null;
+  }
+
+  switch (agentKey) {
+    case "document_acquisition":
+      return `Validated ${payload.file_type} (${(payload.file_size_bytes / 1024).toFixed(1)} KB) · ID ${payload.file_id?.slice(0, 10)}`;
+    case "ocr_extraction":
+      return `${payload.extraction_method} · ${payload.page_count} page(s) · ${payload.word_count} words`;
+    case "information_extraction":
+      return `${payload.document_type} (${payload.category}) · ${payload.classification_confidence}% confidence`;
+    case "rule_validation":
+      return `${payload.validation_status} · ${payload.rules_passed}/${payload.rules_checked} rules passed`;
+    case "consistency_fraud":
+      return `Score: ${payload.risk_score}/100 (${payload.risk_tier || payload.risk_level}) · ${payload.suspicious_indicators?.length || 0} indicator(s)`;
+    case "explainable_decision":
+      return `Decision: ${(payload.final_decision || "").replace(/_/g, " ")} · Final Score ${payload.risk_score}/100`;
+    default:
+      return null;
+  }
+}
 
 export default function VerifyDocumentPage({ health, offline }) {
   const navigate = useNavigate();
@@ -50,51 +49,26 @@ export default function VerifyDocumentPage({ health, offline }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
-  const [agents, setAgents] = useState(INITIAL_AGENTS);
+  const [agentStates, setAgentStates] = useState(createInitialAgentStates);
   const [pipelineError, setPipelineError] = useState("");
-  const [extractionInfo, setExtractionInfo] = useState(null);
 
   const geminiUnavailable = !offline && health && !health.gemini_configured;
 
-  const resetAgents = () => {
-    setAgents(INITIAL_AGENTS.map((a) => ({ ...a, status: "waiting", detail: null })));
+  const resetPipeline = () => {
+    setAgentStates(createInitialAgentStates());
     setPipelineError("");
-    setExtractionInfo(null);
   };
 
   const handleSelectFile = (file) => {
     setSelectedFile(file);
     setUploadProgress(0);
-    resetAgents();
+    resetPipeline();
   };
 
   const handleClearFile = () => {
     setSelectedFile(null);
     setUploadProgress(0);
-    resetAgents();
-  };
-
-  const updateAgent = (agentKey, status, payload) => {
-    setAgents((prev) =>
-      prev.map((agent) => {
-        if (agent.key !== agentKey) return agent;
-        let detail = agent.detail;
-        if (status === "completed" && payload) {
-          if (agentKey === "classification") {
-            detail = `${payload.document_type} (${payload.category}) · ${payload.classification_confidence}% confidence`;
-          } else if (agentKey === "fraud_detection") {
-            detail = `Preliminary score: ${payload.risk_score}/100 · ${payload.suspicious_indicators?.length || 0} indicator(s)`;
-          } else if (agentKey === "consistency_verification") {
-            detail = `Status: ${payload.consistency_status} · ${payload.missing_information?.length || 0} missing field(s)`;
-          } else if (agentKey === "explainable_ai") {
-            detail = `Final Risk: ${payload.risk_score}/100 (${payload.risk_level})`;
-          }
-        } else if (status === "failed" && payload?.error) {
-          detail = payload.error;
-        }
-        return { ...agent, status, detail };
-      })
-    );
+    resetPipeline();
   };
 
   const handleStartVerification = async () => {
@@ -103,25 +77,26 @@ export default function VerifyDocumentPage({ health, offline }) {
     setIsRunning(true);
     setPipelineError("");
     setUploadProgress(0);
-    setAgents(INITIAL_AGENTS.map((a) => ({ ...a, status: "waiting", detail: null })));
+    setAgentStates(createInitialAgentStates());
 
     try {
       const result = await verifyDocumentStream(selectedFile, {
         onProgress: (pct) => setUploadProgress(pct),
         onEvent: (evt) => {
-          if (evt.type === "document_processed") {
-            setExtractionInfo(
-              `Extracted via ${evt.extraction_method} (${evt.page_count} page${
-                evt.page_count > 1 ? "s" : ""
-              })`
-            );
-          } else if (evt.type === "agent_status") {
-            updateAgent(evt.agent, evt.status, evt.payload);
+          if (evt.type === "agent_status" && evt.agent) {
+            const detail = buildAgentDetail(evt.agent, evt.status, evt.payload);
+            setAgentStates((prev) => ({
+              ...prev,
+              [evt.agent]: {
+                status: evt.status,
+                detail: detail ?? prev[evt.agent]?.detail ?? null,
+              },
+            }));
           }
         },
       });
 
-      showToast("Document verification completed successfully.", "success");
+      showToast("Six-agent verification completed successfully.", "success");
       navigate(`/results/${result.file_id}`, { state: { result } });
     } catch (err) {
       const msg = err?.message || "Verification failed.";
@@ -133,11 +108,29 @@ export default function VerifyDocumentPage({ health, offline }) {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto">
       <PageHeader
-        title="Verify Your Document"
-        subtitle="Upload a document and let our AI agents analyze its consistency and potential risk indicators."
+        title="Verify Government Document"
+        subtitle="Upload an Aadhaar Card, PAN Card, Passport, Driving Licence, Educational Certificate, or Income Certificate for six-agent AI verification."
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          "Aadhaar Card",
+          "PAN Card",
+          "Passport",
+          "Driving Licence",
+          "Educational Certificates",
+          "Income Certificates",
+        ].map((docType) => (
+          <span
+            key={docType}
+            className="px-3 py-1 rounded-full bg-white border border-[#E5EAF2] text-xs font-semibold text-[#102D54] shadow-2xs"
+          >
+            {docType}
+          </span>
+        ))}
+      </div>
 
       {geminiUnavailable && (
         <div className="rounded-2xl bg-[#F2A43A]/10 border border-[#F2A43A]/35 p-4 flex items-start gap-3">
@@ -163,13 +156,6 @@ export default function VerifyDocumentPage({ health, offline }) {
           isUploading={isRunning && uploadProgress < 100}
         />
 
-        {extractionInfo && (
-          <div className="rounded-xl bg-[#F4F7FC] border border-[#E5EAF2] px-4 py-2.5 text-xs font-medium text-[#102D54] flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#2563EB]" />
-            <span>{extractionInfo}</span>
-          </div>
-        )}
-
         {pipelineError && (
           <div className="rounded-xl bg-[#E64D5A]/10 border border-[#E64D5A]/25 px-4 py-3 text-sm text-[#E64D5A] font-medium">
             {pipelineError}
@@ -178,7 +164,7 @@ export default function VerifyDocumentPage({ health, offline }) {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-[#E5EAF2]">
           <p className="text-xs text-[#68768B]">
-            Files are validated by magic signature and analyzed sequentially by 4 LangGraph AI agents.
+            Executes real-time rule validation, RAG retrieval &amp; Gemini reasoning (preliminary assessment only; does not query live government portals).
           </p>
 
           <button
@@ -188,35 +174,13 @@ export default function VerifyDocumentPage({ health, offline }) {
             className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] disabled:bg-[#CBD5E1] disabled:cursor-not-allowed text-white text-sm font-bold shadow-soft transition-all"
           >
             <Play className="w-4 h-4 fill-current" />
-            <span>{isRunning ? "Agents Analyzing..." : "Start Verification"}</span>
+            <span>{isRunning ? "Running 6 Agents..." : "Start Verification"}</span>
           </button>
         </div>
       </div>
 
-      {/* Four AI Agent Processing Steps */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-[#172B4D]">
-            Multi-Agent LangGraph Pipeline
-          </h2>
-          <span className="text-xs font-medium text-[#68768B]">
-            Live Backend Execution Status
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {agents.map((agent) => (
-            <AgentStatusCard
-              key={agent.key}
-              stepNumber={agent.stepNumber}
-              title={agent.title}
-              description={agent.description}
-              status={agent.status}
-              detail={agent.detail}
-            />
-          ))}
-        </div>
-      </div>
+      {/* Six-Agent Live Workflow */}
+      <SixAgentPipeline mode="live" agentStates={agentStates} showProgress />
     </div>
   );
 }

@@ -68,17 +68,20 @@ export default function SettingsPage({ health, loading, offline, onRefresh }) {
           </div>
           <div>
             <h2 className="text-lg font-bold text-[#172B4D]">
-              DocTrust 2027 — Multi-Agent Document Verification Platform
+              GovTrust 2027 — Explainable Multi-Agent Government Document Verification
             </h2>
             <p className="text-sm text-[#68768B] mt-1">
-              Intelligent Document Verification. Trusted Decisions. Powered by FastAPI, LangGraph, Google Gemini, EasyOCR, PyMuPDF, and SQLite.
+              An Explainable Multi-Agent AI Framework for Intelligent Government Document Verification with LLM-Assisted Fraud Intelligence. Powered by FastAPI, LangGraph, Google Gemini, RAG Knowledge Base, EasyOCR, PyMuPDF, and SQLAlchemy.
             </p>
             <div className="flex flex-wrap gap-2 mt-3">
               <span className="px-2.5 py-1 rounded-lg bg-[#F4F7FC] border border-[#E5EAF2] text-xs font-semibold text-[#102D54]">
-                Version {health?.version || "1.0.0"}
+                Version {health?.version || "2.0.0"}
               </span>
               <span className="px-2.5 py-1 rounded-lg bg-[#F4F7FC] border border-[#E5EAF2] text-xs font-semibold text-[#2563EB]">
-                4-Agent LangGraph Orchestration
+                {health?.agent_count || 6}-Agent LangGraph Orchestration
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-[#F4F7FC] border border-[#E5EAF2] text-xs font-semibold text-[#4F46E5]">
+                {health?.rag_knowledge_base_ready ? "RAG Rules Active" : "RAG Rules Offline"}
               </span>
             </div>
           </div>
@@ -146,7 +149,9 @@ export default function SettingsPage({ health, loading, offline, onRefresh }) {
             </div>
             <div>
               <h3 className="text-sm font-bold text-[#172B4D]">Database Status</h3>
-              <p className="text-xs text-[#68768B]">SQLite (doctrust.db)</p>
+              <p className="text-xs text-[#68768B]">
+                {health?.database_backend || "SQLite / PostgreSQL (SQLAlchemy)"}
+              </p>
             </div>
           </div>
           <StatusPill
@@ -165,10 +170,10 @@ export default function SettingsPage({ health, loading, offline, onRefresh }) {
           </div>
           <div>
             <h3 className="text-sm font-bold text-[#172B4D]">
-              Supported Document Types
+              Supported Formats &amp; Government Documents
             </h3>
             <p className="text-xs text-[#68768B] mt-1">
-              Validated by file extension and binary content signature:
+              Supports Aadhaar Card, PAN Card, Passport, Driving Licence, Educational Certificates, and Income Certificates:
             </p>
             <div className="flex flex-wrap gap-2 mt-2.5">
               {(health?.supported_extensions || [".pdf", ".jpg", ".jpeg", ".png", ".txt"]).map(

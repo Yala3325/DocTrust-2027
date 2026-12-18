@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from database import check_db_connection, get_db, init_db
+from database import check_db_connection, get_database_backend_label, get_db, init_db
 from models import Verification
 from schemas import (
     ActivityPoint,
@@ -35,11 +35,8 @@ from schemas import (
 from services.document_processor import (
     ALLOWED_EXTENSIONS,
     MAX_FILE_SIZE_MB,
-    DocumentProcessingError,
-    DocumentValidationError,
     check_ocr_availability,
     remove_uploaded_file,
-    validate_and_process_document,
 )
 from services.gemini_service import (
     GeminiConfigurationError,
@@ -47,6 +44,7 @@ from services.gemini_service import (
     get_gemini_model,
     is_gemini_configured,
 )
+from services.rag_service import rag_retriever
 from services.report_service import generate_verification_report_pdf, remove_report_file
 from services.verification_service import (
     AgentPipelineError,
@@ -61,10 +59,10 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
-logger = logging.getLogger("doctrust.api")
+logger = logging.getLogger("govtrust.api")
 
-APP_NAME = "DocTrust 2027"
-APP_VERSION = "1.0.0"
+APP_NAME = "GovTrust 2027"
+APP_VERSION = "2.0.0"
 
 RISK_COLORS = {
     "LOW RISK": "#16A36A",
@@ -79,13 +77,13 @@ async def lifespan(_app: FastAPI):
     init_db()
     (BASE_DIR / "uploads").mkdir(parents=True, exist_ok=True)
     (BASE_DIR / "reports").mkdir(parents=True, exist_ok=True)
-    logger.info("%s v%s initialized.", APP_NAME, APP_VERSION)
+    logger.info("%s v%s (6-Agent Architecture) initialized.", APP_NAME, APP_VERSION)
     yield
 
 
 app = FastAPI(
     title=APP_NAME,
-    description="Multi-Agent AI-Powered Document Verification and Fraud Detection System",
+    description="Explainable Multi-Agent AI Framework for Intelligent Government Document Verification with LLM-Assisted Fraud Intelligence",
     version=APP_VERSION,
     lifespan=lifespan,
 )
@@ -142,22 +140,24 @@ def _to_summary_item(record: Verification) -> VerificationSummaryItem:
 
 
 @app.get("/")
-def read_root() -> Dict[str, str]:
+def read_root() -> Dict[str, Any]:
     """Root application status endpoint."""
     return {
         "application": APP_NAME,
         "version": APP_VERSION,
+        "architecture": "6-Agent LangGraph Pipeline",
         "status": "online",
     }
 
 
 @app.get("/api/health", response_model=HealthResponse)
 def health_check() -> HealthResponse:
-    """Return backend, Gemini API, OCR, SQLite, and LangGraph readiness."""
+    """Return backend, Gemini API, OCR, SQLite, and 6-agent LangGraph readiness."""
     db_ok = check_db_connection()
     ocr_ok, ocr_msg = check_ocr_availability()
     gemini_ok = is_gemini_configured()
     langgraph_ok = is_langgraph_ready()
+    rag_ok = len(rag_retriever.retrieve(category="Aadhaar Card", query_text="aadhaar", top_k=1)) > 0
     multi_agent_ready = gemini_ok and langgraph_ok
 
     overall = "healthy" if (db_ok and ocr_ok and multi_agent_ready) else "degraded"
@@ -166,12 +166,16 @@ def health_check() -> HealthResponse:
         status=overall,
         application=APP_NAME,
         version=APP_VERSION,
+        architecture="6-Agent LangGraph Pipeline",
+        agent_count=6,
         backend_status="online",
         gemini_configured=gemini_ok,
         gemini_model=get_gemini_model(),
         ocr_available=ocr_ok,
         ocr_status=ocr_msg,
         database_connected=db_ok,
+        database_backend=get_database_backend_label(),
+        rag_knowledge_base_ready=rag_ok,
         multi_agent_ready=multi_agent_ready,
         langgraph_configured=langgraph_ok,
         supported_extensions=sorted(ALLOWED_EXTENSIONS),
@@ -184,7 +188,7 @@ async def verify_document(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ) -> VerificationResponse:
-    """Validate, extract text/OCR, run 4-agent LangGraph pipeline, and store result."""
+    """Run the sequential 6-agent LangGraph pipeline and persist verification result."""
     if not is_gemini_configured():
         raise HTTPException(
             status_code=503,
@@ -192,29 +196,24 @@ async def verify_document(
         )
 
     content = await file.read()
-    try:
-        processed_doc = validate_and_process_document(file.filename or "", content)
-    except DocumentValidationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except DocumentProcessingError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    filename = file.filename or ""
 
     try:
-        return execute_verification_pipeline(processed_doc=processed_doc, db=db)
+        return execute_verification_pipeline(
+            filename=filename,
+            content=content,
+            db=db,
+        )
     except GeminiConfigurationError as exc:
-        remove_uploaded_file(processed_doc.stored_filename)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AgentPipelineError as exc:
-        remove_uploaded_file(processed_doc.stored_filename)
         raise HTTPException(
             status_code=exc.status_code,
-            detail=f"AI verification failed at {exc.agent_key}: {exc.message}",
+            detail=f"Verification failed at {exc.agent_key}: {exc.message}",
         ) from exc
     except GeminiExecutionError as exc:
-        remove_uploaded_file(processed_doc.stored_filename)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:
-        remove_uploaded_file(processed_doc.stored_filename)
         logger.exception("Unexpected verification error")
         raise HTTPException(
             status_code=500,
@@ -227,7 +226,7 @@ async def verify_document_stream(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
-    """Stream real-time NDJSON events reflecting actual backend LangGraph agent execution."""
+    """Stream real-time NDJSON events reflecting actual backend 6-agent execution."""
     if not is_gemini_configured():
         raise HTTPException(
             status_code=503,
@@ -235,13 +234,7 @@ async def verify_document_stream(
         )
 
     content = await file.read()
-    try:
-        processed_doc = validate_and_process_document(file.filename or "", content)
-    except DocumentValidationError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    except DocumentProcessingError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    filename = file.filename or ""
     event_queue: queue.Queue[Optional[Dict[str, Any]]] = queue.Queue()
 
     def _progress(agent_key: str, status: str, payload: Optional[Dict[str, Any]]) -> None:
@@ -256,17 +249,9 @@ async def verify_document_stream(
 
     def _worker() -> None:
         try:
-            event_queue.put(
-                {
-                    "type": "document_processed",
-                    "file_id": processed_doc.file_id,
-                    "filename": processed_doc.original_filename,
-                    "extraction_method": processed_doc.extraction_method,
-                    "page_count": processed_doc.page_count,
-                }
-            )
             result = execute_verification_pipeline(
-                processed_doc=processed_doc,
+                filename=filename,
+                content=content,
                 db=db,
                 progress_callback=_progress,
             )
@@ -277,7 +262,6 @@ async def verify_document_stream(
                 }
             )
         except AgentPipelineError as exc:
-            remove_uploaded_file(processed_doc.stored_filename)
             event_queue.put(
                 {
                     "type": "error",
@@ -286,7 +270,6 @@ async def verify_document_stream(
                 }
             )
         except Exception as exc:
-            remove_uploaded_file(processed_doc.stored_filename)
             event_queue.put(
                 {
                     "type": "error",
@@ -363,8 +346,7 @@ def get_verification_detail(
     if not record:
         raise HTTPException(status_code=404, detail="Verification record not found.")
 
-    analysis = _parse_analysis_record(record)
-    return analysis
+    return _parse_analysis_record(record)
 
 
 @app.get("/api/verification/{file_id}/report")
@@ -381,7 +363,7 @@ def download_verification_report(
     report_path = generate_verification_report_pdf(analysis)
 
     safe_stem = Path(record.filename).stem or "verification"
-    download_name = f"DocTrust_Report_{safe_stem}_{file_id[:8]}.pdf"
+    download_name = f"GovTrust_Report_{safe_stem}_{file_id[:8]}.pdf"
 
     return FileResponse(
         path=str(report_path),

@@ -15,6 +15,9 @@ import {
   Sparkles,
   CheckCircle2,
   ShieldAlert,
+  Braces,
+  ClipboardCheck,
+  ShieldCheck,
 } from "lucide-react";
 
 import {
@@ -25,7 +28,7 @@ import {
 import { formatDateTime } from "../components/VerificationTable";
 import PageHeader from "../components/PageHeader";
 import RiskScore from "../components/RiskScore";
-import RiskBadge from "../components/RiskBadge";
+import SixAgentPipeline from "../components/SixAgentPipeline";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import ErrorMessage from "../components/ErrorMessage";
 
@@ -70,6 +73,107 @@ function AccordionSection({ title, icon: Icon, count, defaultOpen = true, badgeC
       )}
     </div>
   );
+}
+
+function FieldGroup({ label, items = [] }) {
+  return (
+    <div className="rounded-xl border border-[#E5EAF2] bg-[#F4F7FC]/60 p-3.5">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-[#68768B] mb-2">
+        {label}
+      </p>
+      {items.length === 0 ? (
+        <p className="text-xs text-[#68768B] italic">None detected</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {items.map((item, idx) => (
+            <span
+              key={idx}
+              className="px-2.5 py-1 rounded-lg bg-white border border-[#E5EAF2] text-xs font-medium text-[#172B4D]"
+            >
+              {item}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const RULE_STATUS_STYLES = {
+  PASSED: "bg-[#16A36A]/10 text-[#16A36A] border-[#16A36A]/25",
+  WARNING: "bg-[#F2A43A]/15 text-[#D97706] border-[#F2A43A]/30",
+  FAILED: "bg-[#E64D5A]/10 text-[#E64D5A] border-[#E64D5A]/25",
+};
+
+function buildCompletedStatesFromResult(result) {
+  const agents = result.agent_results || {};
+  if (agents.document_acquisition) {
+    const acq = agents.document_acquisition || {};
+    const ocr = agents.ocr_extraction || {};
+    const info = agents.information_extraction || {};
+    const rules = agents.rule_validation || {};
+    const fraud = agents.consistency_fraud || {};
+    const dec = agents.explainable_decision || {};
+
+    return {
+      document_acquisition: {
+        status: "completed",
+        detail: `${acq.validation_status || "VALIDATED"} · ${acq.file_type || result.file_type} · ${result.file_id.slice(0, 10)}`,
+      },
+      ocr_extraction: {
+        status: "completed",
+        detail: `${ocr.extraction_method || result.extraction_method} · ${ocr.page_count || result.page_count} page(s) · ${ocr.word_count || "—"} words`,
+      },
+      information_extraction: {
+        status: "completed",
+        detail: `${info.document_type || result.document_type} (${info.category || result.category}) · ${info.classification_confidence ?? "—"}% conf.`,
+      },
+      rule_validation: {
+        status: "completed",
+        detail: `${rules.validation_status || "CHECKED"} · ${rules.rules_passed ?? 0}/${rules.rules_checked ?? 0} rules passed`,
+      },
+      consistency_fraud: {
+        status: "completed",
+        detail: `Score: ${fraud.risk_score ?? result.risk_score}/100 (${fraud.risk_tier || result.risk_tier || result.risk_level})`,
+      },
+      explainable_decision: {
+        status: "completed",
+        detail: `Decision: ${(dec.final_decision || result.final_decision || "REVIEW_RECOMMENDED").replace(/_/g, " ")}`,
+      },
+    };
+  }
+
+  // Legacy 4-agent record fallback
+  const cls = agents.classification || {};
+  const fraud = agents.fraud_detection || {};
+  const cons = agents.consistency_verification || {};
+  const xai = agents.explainable_ai || {};
+  return {
+    document_acquisition: {
+      status: "completed",
+      detail: `${result.file_type || "FILE"} · ${result.file_id.slice(0, 10)}`,
+    },
+    ocr_extraction: {
+      status: "completed",
+      detail: `${result.extraction_method || "Extracted"} · ${result.page_count || 1} page(s)`,
+    },
+    information_extraction: {
+      status: "completed",
+      detail: `${cls.document_type || result.document_type} (${cls.category || result.category})`,
+    },
+    rule_validation: {
+      status: "completed",
+      detail: `Legacy check: ${cons.consistency_status || "CHECKED"}`,
+    },
+    consistency_fraud: {
+      status: "completed",
+      detail: `Score: ${fraud.risk_score ?? result.risk_score}/100`,
+    },
+    explainable_decision: {
+      status: "completed",
+      detail: xai.short_explanation || result.short_explanation || "Assessment generated",
+    },
+  };
 }
 
 export default function VerificationResultsPage() {
@@ -129,21 +233,44 @@ export default function VerificationResultsPage() {
   }
 
   const agents = result.agent_results || {};
-  const cls = agents.classification || {};
-  const fraud = agents.fraud_detection || {};
-  const consistency = agents.consistency_verification || {};
-  const xai = agents.explainable_ai || {};
+  const extractedInfo =
+    result.extracted_information ||
+    agents.information_extraction ||
+    agents.classification ||
+    {};
+  const fields = extractedInfo.extracted_fields || {};
+  const ruleValidation =
+    result.rule_validation_results || agents.rule_validation || null;
+  const ruleChecks = ruleValidation?.rule_checks || [];
 
   const indicators = result.suspicious_indicators || [];
   const missingInfo = result.missing_information || [];
   const inconsistentInfo = result.inconsistent_information || [];
+  const supportingEvidence = result.supporting_evidence || [];
+  const detectedIssues = result.detected_issues || [];
   const recommendations = result.recommendations || [];
+  const ragReferences =
+    result.rag_references || agents.consistency_fraud?.rag_references || [];
+  const statisticalBaseline =
+    result.statistical_baseline ||
+    agents.consistency_fraud?.statistical_baseline ||
+    null;
+  const pipelineStates = buildCompletedStatesFromResult(result);
+
+  const decisionLabel = (
+    result.final_decision ||
+    (result.risk_score <= 30
+      ? "APPROVED_LOW_RISK"
+      : result.risk_score <= 60
+      ? "REVIEW_RECOMMENDED"
+      : "ESCALATE_HIGH_RISK")
+  ).replace(/_/g, " ");
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Verification Results"
-        subtitle="Multi-agent AI risk evaluation and explainable audit breakdown"
+        subtitle="Six-agent AI verification audit, rule validation, and explainable fraud intelligence"
         actions={
           <div className="flex flex-wrap items-center gap-2.5 no-print">
             <a
@@ -205,9 +332,12 @@ export default function VerificationResultsPage() {
 
         <div className="flex items-center justify-between sm:justify-start gap-3">
           <div>
-            <p className="text-xs font-medium text-[#68768B]">Verification ID</p>
-            <p className="text-xs font-mono font-semibold text-[#172B4D] mt-0.5">
-              {result.file_id}
+            <p className="text-xs font-medium text-[#68768B]">Final Decision</p>
+            <p className="text-xs font-bold text-[#102D54] mt-0.5">
+              {decisionLabel}
+            </p>
+            <p className="text-[11px] font-mono text-[#68768B]">
+              ID: {result.file_id.slice(0, 12)}
             </p>
           </div>
         </div>
@@ -221,81 +351,98 @@ export default function VerificationResultsPage() {
         shortExplanation={result.short_explanation}
       />
 
-      {/* 4 Agent Result Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-[#E5EAF2] shadow-card p-5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-              Agent 1 &middot; Classification
-            </span>
-            <span className="text-xs font-bold text-[#102D54] bg-[#F4F7FC] px-2 py-0.5 rounded-full">
-              {cls.classification_confidence ?? "—"}% conf.
-            </span>
-          </div>
-          <p className="text-sm font-bold text-[#172B4D]">
-            {cls.document_type || result.document_type}
-          </p>
-          <p className="text-xs text-[#68768B]">
-            Category: <strong className="text-[#172B4D]">{cls.category || result.category}</strong>
-          </p>
-          <p className="text-xs text-[#68768B] line-clamp-3">{cls.purpose}</p>
-        </div>
+      {/* Six-Agent Execution Visualization & Results */}
+      <SixAgentPipeline
+        mode="results"
+        agentStates={pipelineStates}
+        finalSummary={`${decisionLabel} · Risk Score ${result.risk_score}/100 (${result.risk_level})`}
+        showProgress
+      />
 
-        <div className="bg-white rounded-2xl border border-[#E5EAF2] shadow-card p-5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#E64D5A]">
-              Agent 2 &middot; Fraud Detection
-            </span>
-            <RiskBadge level={fraud.risk_level || result.risk_level} size="sm" />
-          </div>
-          <p className="text-sm font-bold text-[#172B4D]">
-            Signal Score: {fraud.risk_score ?? result.risk_score}/100
-          </p>
-          <p className="text-xs text-[#68768B] line-clamp-4">
-            {fraud.explanation || "No fraud explanation recorded."}
-          </p>
+      {/* Extracted Information (Agent 3) */}
+      <AccordionSection
+        title="Extracted Document Information (Agent 3)"
+        icon={Braces}
+        defaultOpen
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
+          <FieldGroup label="Names" items={fields.names || []} />
+          <FieldGroup label="Dates" items={fields.dates || []} />
+          <FieldGroup label="Addresses" items={fields.addresses || []} />
+          <FieldGroup label="Document Identifiers" items={fields.document_identifiers || []} />
+          <FieldGroup label="Amounts & Grades" items={fields.amounts || []} />
+          <FieldGroup label="Issuing Authorities" items={fields.issuing_authorities || []} />
         </div>
-
-        <div className="bg-white rounded-2xl border border-[#E5EAF2] shadow-card p-5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#F2A43A]">
-              Agent 3 &middot; Consistency Check
-            </span>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#F4F7FC] text-[#172B4D]">
-              {consistency.consistency_status || "CHECKED"}
-            </span>
+        {fields.additional_fields && Object.keys(fields.additional_fields).length > 0 && (
+          <div className="mt-3 rounded-xl border border-[#E5EAF2] bg-[#F4F7FC]/60 p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#68768B] mb-2">
+              Additional Extracted Attributes
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {Object.entries(fields.additional_fields).map(([k, v]) => (
+                <div
+                  key={k}
+                  className="bg-white border border-[#E5EAF2] rounded-lg px-3 py-2 flex justify-between gap-2"
+                >
+                  <span className="font-semibold text-[#68768B]">{k}</span>
+                  <span className="font-medium text-[#172B4D] text-right">{String(v)}</span>
+                </div>
+              ))}
+            </div>
           </div>
-          <p className="text-sm font-bold text-[#172B4D]">
-            {missingInfo.length} missing &middot; {inconsistentInfo.length} inconsistent
-          </p>
-          <p className="text-xs text-[#68768B] line-clamp-4">
-            {(consistency.validation_findings || []).slice(0, 2).join(" • ") ||
-              "Structural and logical field checks completed."}
-          </p>
-        </div>
+        )}
+      </AccordionSection>
 
-        <div className="bg-white rounded-2xl border border-[#E5EAF2] shadow-card p-5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#7655D9]">
-              Agent 4 &middot; Explainable AI
-            </span>
-            <span className="text-xs font-bold text-[#7655D9]">
-              {recommendations.length} actions
-            </span>
+      {/* Rule Validation Results (Agent 4) */}
+      {ruleValidation && (
+        <AccordionSection
+          title="Rule Validation Results (Agent 4)"
+          icon={ClipboardCheck}
+          count={ruleChecks.length}
+          badgeColor={
+            ruleValidation.validation_status === "VALID"
+              ? "bg-[#16A36A]/10 text-[#16A36A]"
+              : ruleValidation.validation_status === "WARNINGS"
+              ? "bg-[#F2A43A]/15 text-[#D97706]"
+              : "bg-[#E64D5A]/10 text-[#E64D5A]"
+          }
+          defaultOpen
+        >
+          <p className="text-xs text-[#68768B] pt-2 mb-3">
+            {ruleValidation.summary}
+          </p>
+          <div className="space-y-2">
+            {ruleChecks.map((rule) => (
+              <div
+                key={rule.rule_id}
+                className="rounded-xl border border-[#E5EAF2] bg-[#F4F7FC]/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div>
+                  <p className="text-sm font-bold text-[#172B4D]">
+                    <span className="font-mono text-xs text-[#4F46E5] mr-2">
+                      {rule.rule_id}
+                    </span>
+                    {rule.rule_name}
+                  </p>
+                  <p className="text-xs text-[#68768B] mt-0.5">{rule.details}</p>
+                </div>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border self-start sm:self-center shrink-0 ${
+                    RULE_STATUS_STYLES[rule.status] || RULE_STATUS_STYLES.WARNING
+                  }`}
+                >
+                  {rule.status}
+                </span>
+              </div>
+            ))}
           </div>
-          <p className="text-sm font-bold text-[#172B4D]">
-            Final Score: {xai.risk_score ?? result.risk_score}/100
-          </p>
-          <p className="text-xs text-[#68768B] line-clamp-4">
-            {xai.short_explanation || result.short_explanation}
-          </p>
-        </div>
-      </div>
+        </AccordionSection>
+      )}
 
-      {/* Expandable Detail Accordions */}
+      {/* Fraud Intelligence, Evidence, Consistency & Explainability Accordions */}
       <div className="space-y-4">
         <AccordionSection
-          title="Suspicious Indicators"
+          title="Fraud Intelligence & Suspicious Indicators (Agent 5)"
           icon={AlertTriangle}
           count={indicators.length}
           badgeColor={
@@ -307,7 +454,7 @@ export default function VerificationResultsPage() {
         >
           {indicators.length === 0 ? (
             <p className="text-sm text-[#16A36A] font-medium pt-2">
-              No significant suspicious indicators were flagged by Agent 2.
+              No significant suspicious indicators were flagged by Agent 5.
             </p>
           ) : (
             <div className="space-y-3 pt-2">
@@ -351,6 +498,46 @@ export default function VerificationResultsPage() {
           )}
         </AccordionSection>
 
+        {(supportingEvidence.length > 0 || detectedIssues.length > 0) && (
+          <AccordionSection
+            title="Supporting Evidence & Detected Issues (Agent 6)"
+            icon={ShieldCheck}
+            defaultOpen
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <div className="rounded-xl border border-[#16A36A]/25 bg-[#16A36A]/5 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#16A36A] mb-2">
+                  Supporting Evidence
+                </p>
+                {supportingEvidence.length === 0 ? (
+                  <p className="text-xs text-[#68768B]">None recorded.</p>
+                ) : (
+                  <ul className="space-y-1.5 text-xs text-[#172B4D]">
+                    {supportingEvidence.map((item, idx) => (
+                      <li key={idx}>• {item}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-[#E64D5A]/25 bg-[#E64D5A]/5 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#E64D5A] mb-2">
+                  Detected Issues
+                </p>
+                {detectedIssues.length === 0 ? (
+                  <p className="text-xs text-[#16A36A]">No critical issues detected.</p>
+                ) : (
+                  <ul className="space-y-1.5 text-xs text-[#172B4D]">
+                    {detectedIssues.map((item, idx) => (
+                      <li key={idx}>• {item}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </AccordionSection>
+        )}
+
         <AccordionSection
           title="Missing Information"
           icon={HelpCircle}
@@ -360,7 +547,7 @@ export default function VerificationResultsPage() {
               ? "bg-[#F2A43A]/15 text-[#D97706]"
               : "bg-[#16A36A]/10 text-[#16A36A]"
           }
-          defaultOpen
+          defaultOpen={missingInfo.length > 0}
         >
           {missingInfo.length === 0 ? (
             <p className="text-sm text-[#16A36A] font-medium pt-2">
@@ -390,7 +577,7 @@ export default function VerificationResultsPage() {
               ? "bg-[#E64D5A]/10 text-[#E64D5A]"
               : "bg-[#16A36A]/10 text-[#16A36A]"
           }
-          defaultOpen
+          defaultOpen={inconsistentInfo.length > 0}
         >
           {inconsistentInfo.length === 0 ? (
             <p className="text-sm text-[#16A36A] font-medium pt-2">
@@ -414,7 +601,7 @@ export default function VerificationResultsPage() {
         </AccordionSection>
 
         <AccordionSection
-          title="AI Explanation"
+          title="Explainable Final Decision & AI Rationale (Agent 6)"
           icon={Sparkles}
           defaultOpen
         >
@@ -422,6 +609,50 @@ export default function VerificationResultsPage() {
             {result.explanation}
           </p>
         </AccordionSection>
+
+        {ragReferences.length > 0 && (
+          <AccordionSection
+            title="RAG Knowledge Base References (Agent 5)"
+            icon={Braces}
+            count={ragReferences.length}
+            badgeColor="bg-[#4F46E5]/10 text-[#4F46E5]"
+            defaultOpen={false}
+          >
+            <div className="space-y-3 pt-2">
+              {ragReferences.map((ref, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-[#E5EAF2] bg-[#F4F7FC]/60 p-4 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-[#172B4D]">
+                      {ref.category}
+                    </p>
+                    <span className="text-xs font-semibold text-[#4F46E5] bg-white border border-[#E5EAF2] px-2.5 py-0.5 rounded-full">
+                      Relevance: {ref.relevance_score}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#68768B]">
+                    Issuing Authority Reference: <strong className="text-[#172B4D]">{ref.issuing_authority}</strong>
+                  </p>
+                  {ref.format_rules?.length > 0 && (
+                    <div className="text-xs text-[#172B4D]">
+                      <strong>Format Rules:</strong> {ref.format_rules.join(" · ")}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {statisticalBaseline && (
+                <div className="rounded-xl border border-[#E5EAF2] bg-white p-3.5 text-xs text-[#68768B]">
+                  <strong className="text-[#172B4D]">Historical Statistical Baseline: </strong>
+                  {statisticalBaseline.status === "computed"
+                    ? `${statisticalBaseline.sample_count} records · Global Mean Score: ${statisticalBaseline.global_mean_risk_score}/100 (σ = ${statisticalBaseline.global_std_dev})`
+                    : statisticalBaseline.note}
+                </div>
+              )}
+            </div>
+          </AccordionSection>
+        )}
 
         <AccordionSection
           title="Recommended Actions"

@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 980" font-family="Plus Jakarta Sans, Inter, Segoe UI, sans-serif">
+  <defs>
+    <linearGradient id="hdrGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#102D54"/>
+      <stop offset="60%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="dashedArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7655D9"/>
+    </marker>
+  </defs>
+
+  <rect width="1100" height="980" fill="#F4F7FC" rx="20"/>
+
+  <!-- Header -->
+  <rect x="40" y="28" width="1020" height="82" rx="16" fill="url(#hdrGrad)"/>
+  <text x="70" y="64" fill="#FFFFFF" font-size="22" font-weight="800">GovTrust 2027 — Six-Agent Verification Architecture</text>
+  <text x="70" y="90" fill="#CBD5E1" font-size="13" font-weight="500">Explainable Multi-Agent AI Framework for Intelligent Government Document Verification with LLM-Assisted Fraud Intelligence</text>
+
+  <!-- Agent 1 -->
+  <rect x="190" y="136" width="520" height="90" rx="14" fill="#FFFFFF" stroke="#2563EB" stroke-width="2"/>
+  <rect x="206" y="152" width="38" height="38" rx="10" fill="#2563EB"/>
+  <text x="225" y="177" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">1</text>
+  <text x="258" y="168" fill="#172B4D" font-size="15" font-weight="700">Document Acquisition Agent</text>
+  <text x="258" y="189" fill="#68768B" font-size="12">Accepts PDF, JPG, JPEG, PNG, TXT (&lt;=10 MB); validates magic signature, SHA-256 &amp; UUID storage.</text>
+  <line x1="450" y1="226" x2="450" y2="254" stroke="#2563EB" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Agent 2 -->
+  <rect x="190" y="258" width="520" height="90" rx="14" fill="#FFFFFF" stroke="#3B82F6" stroke-width="2"/>
+  <rect x="206" y="274" width="38" height="38" rx="10" fill="#3B82F6"/>
+  <text x="225" y="299" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">2</text>
+  <text x="258" y="290" fill="#172B4D" font-size="15" font-weight="700">OCR and Text Extraction Agent</text>
+  <text x="258" y="311" fill="#68768B" font-size="12">PyMuPDF page extraction + EasyOCR fallback; text preprocessing, cleaning &amp; error detection.</text>
+  <line x1="450" y1="348" x2="450" y2="376" stroke="#2563EB" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Agent 3 -->
+  <rect x="190" y="380" width="520" height="90" rx="14" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2"/>
+  <rect x="206" y="396" width="38" height="38" rx="10" fill="#4F46E5"/>
+  <text x="225" y="421" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">3</text>
+  <text x="258" y="412" fill="#172B4D" font-size="15" font-weight="700">Information Extraction Agent</text>
+  <text x="258" y="433" fill="#68768B" font-size="12">Classifies Aadhaar, PAN, Passport, DL, Educational &amp; Income Certificates into structured JSON.</text>
+  <line x1="450" y1="470" x2="450" y2="498" stroke="#2563EB" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Agent 4 -->
+  <rect x="190" y="502" width="520" height="90" rx="14" fill="#FFFFFF" stroke="#6366F1" stroke-width="2"/>
+  <rect x="206" y="518" width="38" height="38" rx="10" fill="#6366F1"/>
+  <text x="225" y="543" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">4</text>
+  <text x="258" y="534" fill="#172B4D" font-size="15" font-weight="700">Rule Validation Agent</text>
+  <text x="258" y="555" fill="#68768B" font-size="12">Verifies mandatory fields, Aadhaar Verhoeff checksum, PAN/Passport/DL regex &amp; timeline rules.</text>
+  <line x1="450" y1="592" x2="450" y2="620" stroke="#2563EB" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Agent 5 -->
+  <rect x="190" y="624" width="520" height="94" rx="14" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2"/>
+  <rect x="206" y="640" width="38" height="38" rx="10" fill="#7C3AED"/>
+  <text x="225" y="665" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">5</text>
+  <text x="258" y="656" fill="#172B4D" font-size="15" font-weight="700">Consistency and Fraud Intelligence Agent</text>
+  <text x="258" y="677" fill="#68768B" font-size="12">Retrieves RAG rules + historical stats + Gemini LLM reasoning; scores 0–100 (LOW/MEDIUM/HIGH).</text>
+  <line x1="450" y1="718" x2="450" y2="746" stroke="#2563EB" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- RAG & DB side cards -->
+  <rect x="760" y="586" width="300" height="76" rx="14" fill="#FFFFFF" stroke="#7655D9" stroke-width="1.8" stroke-dasharray="5,4"/>
+  <text x="780" y="614" fill="#4F46E5" font-size="13" font-weight="700">GovTrust RAG Knowledge Base</text>
+  <text x="780" y="635" fill="#68768B" font-size="11.5">gov_document_rules.json (separate from uploads)</text>
+  <line x1="760" y1="646" x2="714" y2="660" stroke="#7655D9" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#dashedArrow)"/>
+
+  <rect x="760" y="680" width="300" height="72" rx="14" fill="#FFFFFF" stroke="#102D54" stroke-width="1.5" stroke-dasharray="5,4"/>
+  <text x="780" y="708" fill="#102D54" font-size="13" font-weight="700">SQLAlchemy Store (SQLite / Postgres)</text>
+  <text x="780" y="728" fill="#68768B" font-size="11.5">Historical baselines &amp; verification audit persistence</text>
+  <line x1="760" y1="704" x2="714" y2="690" stroke="#7655D9" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#dashedArrow)"/>
+
+  <!-- Agent 6 -->
+  <rect x="190" y="750" width="520" height="90" rx="14" fill="#FFFFFF" stroke="#7655D9" stroke-width="2"/>
+  <rect x="206" y="766" width="38" height="38" rx="10" fill="#7655D9"/>
+  <text x="225" y="791" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">6</text>
+  <text x="258" y="782" fill="#172B4D" font-size="15" font-weight="700">Explainable Decision Generation Agent</text>
+  <text x="258" y="803" fill="#68768B" font-size="12">Combines Agents 1–5 into final decision, evidence, rationale &amp; reviewer recommendations.</text>
+  <line x1="450" y1="840" x2="450" y2="868" stroke="#2563EB" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- Final Report Output -->
+  <rect x="140" y="872" width="620" height="74" rx="14" fill="url(#hdrGrad)"/>
+  <text x="450" y="904" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">Final Document Verification Report</text>
+  <text x="450" y="926" text-anchor="middle" fill="#CBD5E1" font-size="12">Structured JSON Response · SQLAlchemy Persistence · Downloadable ReportLab PDF</text>
+</svg>

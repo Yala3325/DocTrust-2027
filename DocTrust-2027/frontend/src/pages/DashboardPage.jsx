@@ -26,6 +26,7 @@ import { extractApiError, getDashboard } from "../services/api";
 import PageHeader from "../components/PageHeader";
 import MetricCard from "../components/MetricCard";
 import ChartCard from "../components/ChartCard";
+import SixAgentPipeline from "../components/SixAgentPipeline";
 import VerificationTable from "../components/VerificationTable";
 import EmptyState from "../components/EmptyState";
 import ErrorMessage from "../components/ErrorMessage";
@@ -59,7 +60,7 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Good morning"
-        subtitle="Monitor your document verification activity."
+        subtitle="GovTrust 2027 — Monitor government document verification activity across the six-agent AI pipeline."
         actions={
           <>
             <button
@@ -268,6 +269,9 @@ export default function DashboardPage() {
             </ChartCard>
           </div>
 
+          {/* Six-Agent Enterprise SaaS Architecture Overview */}
+          <SixAgentPipeline mode="architecture" showProgress={false} />
+
           {/* Recent Verifications */}
           <div className="bg-white rounded-2xl border border-[#E5EAF2] shadow-card overflow-hidden">
             <div className="px-6 py-4 border-b border-[#E5EAF2] flex items-center justify-between gap-4">
@@ -276,7 +280,7 @@ export default function DashboardPage() {
                   Recent Verifications
                 </h3>
                 <p className="text-xs text-[#68768B] mt-0.5">
-                  Latest documents analyzed by the multi-agent pipeline
+                  Latest documents analyzed by the six-agent pipeline
                 </p>
               </div>
               <Link
@@ -290,7 +294,7 @@ export default function DashboardPage() {
             {data.recent_verifications.length === 0 ? (
               <EmptyState
                 title="No Verification Records"
-                description="Upload a PDF, image, or text document to run DocTrust's 4-agent verification workflow."
+                description="Upload an Aadhaar Card, PAN Card, Passport, Driving Licence, Educational Certificate, or Income Certificate to run GovTrust's 6-agent verification workflow."
                 actionLabel="Verify New Document"
                 actionTo="/verify"
               />

@@ -14,6 +14,8 @@ import {
   Tooltip,
   BarChart,
   Bar,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -55,8 +57,8 @@ export default function AnalyticsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Analytics"
-        subtitle="Database-backed verification metrics, risk trends, and indicator intelligence"
+        title="Fraud Intelligence Analytics"
+        subtitle="Database-backed verification metrics, risk score trends, and fraud indicator intelligence"
         actions={
           <button
             type="button"
@@ -332,6 +334,59 @@ export default function AnalyticsPage() {
               )}
             </ChartCard>
           </div>
+
+          {/* 5. Average Risk Score Trend */}
+          <ChartCard
+            title="Average Risk Score Trend"
+            subtitle="Daily average risk score trajectory computed from persisted verification records"
+          >
+            {!hasData || (data.risk_trends || []).length === 0 ? (
+              <EmptyState
+                title="No Trend Data Yet"
+                description="Daily average risk score trends will appear once documents are processed."
+              />
+            ) : (
+              <div className="h-[240px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart
+                    data={data.risk_trends}
+                    margin={{ top: 10, right: 20, left: -10, bottom: 0 }}
+                  >
+                    <defs>
+                      <linearGradient id="riskTrendFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#7655D9" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#7655D9" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5EAF2" />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 11, fill: "#68768B" }}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      tick={{ fontSize: 11, fill: "#68768B" }}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: "12px",
+                        borderColor: "#E5EAF2",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="avg_score"
+                      name="Avg Risk Score"
+                      stroke="#7655D9"
+                      strokeWidth={2.5}
+                      fill="url(#riskTrendFill)"
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </ChartCard>
         </>
       ) : null}
     </div>

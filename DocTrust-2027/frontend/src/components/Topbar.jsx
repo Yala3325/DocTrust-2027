@@ -18,7 +18,7 @@ export default function Topbar({ onOpenMenu, health, offline, title }) {
         </button>
         <div className="min-w-0">
           <p className="text-xs font-medium text-[#68768B] uppercase tracking-wider">
-            DocTrust 2027 Intelligence
+            GovTrust 2027 Intelligence
           </p>
           <p className="text-sm font-semibold text-[#172B4D] truncate">{title}</p>
         </div>
