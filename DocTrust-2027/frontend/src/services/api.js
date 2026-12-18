@@ -118,14 +118,52 @@ async function fetchStreamWithWakeRetry(file) {
   return response;
 }
 
+function emitAgentCompletionsFromResult(result, onEvent) {
+  if (!onEvent || !result?.agent_results) return;
+  const order = [
+    "document_acquisition",
+    "ocr_extraction",
+    "information_extraction",
+    "rule_validation",
+    "consistency_fraud",
+    "explainable_decision",
+  ];
+  for (const agentKey of order) {
+    if (result.agent_results[agentKey]) {
+      onEvent({
+        type: "agent_status",
+        agent: agentKey,
+        status: "completed",
+        payload: result.agent_results[agentKey],
+      });
+    }
+  }
+}
+
+async function verifyDocumentStandardFallback(file, onEvent) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const { data } = await apiClient.post("/api/verify", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 180000,
+  });
+  emitAgentCompletionsFromResult(data, onEvent);
+  return data;
+}
+
 /**
  * Streams real-time NDJSON agent execution updates from POST /api/verify/stream.
- * Falls back cleanly with detailed HTTP errors if validation or Gemini config fails.
+ * Falls back cleanly to saved result lookup or POST /api/verify if an HTTP stream drops mid-flight.
  */
 export async function verifyDocumentStream(file, { onProgress, onEvent }) {
   if (onProgress) onProgress(15);
 
-  const response = await fetchStreamWithWakeRetry(file);
+  let response;
+  try {
+    response = await fetchStreamWithWakeRetry(file);
+  } catch {
+    return verifyDocumentStandardFallback(file, onEvent);
+  }
 
   if (onProgress) onProgress(100);
 
@@ -141,50 +179,98 @@ export async function verifyDocumentStream(file, { onProgress, onEvent }) {
   }
 
   if (!response.body) {
-    throw new Error("Streaming response is not supported by this browser.");
+    return verifyDocumentStandardFallback(file, onEvent);
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
   let finalResult = null;
+  let acquiredFileId = null;
+  let receivedBackendError = false;
+  let streamError = null;
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      const evt = JSON.parse(trimmed);
-      if (onEvent) onEvent(evt);
-      if (evt.type === "completed") {
-        finalResult = evt.result;
-      } else if (evt.type === "error") {
-        throw new Error(evt.message || "AI agent pipeline failed.");
-      }
+  const processLine = (rawLine) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) return;
+    let evt;
+    try {
+      evt = JSON.parse(trimmed);
+    } catch {
+      return;
     }
-  }
-
-  if (buffer.trim()) {
-    const evt = JSON.parse(buffer.trim());
+    if (evt.type === "heartbeat" || evt.type === "stream_ready") {
+      return;
+    }
+    if (
+      evt.type === "agent_status" &&
+      evt.agent === "document_acquisition" &&
+      evt.status === "completed" &&
+      evt.payload?.file_id
+    ) {
+      acquiredFileId = evt.payload.file_id;
+    }
     if (onEvent) onEvent(evt);
     if (evt.type === "completed") {
       finalResult = evt.result;
     } else if (evt.type === "error") {
+      receivedBackendError = true;
       throw new Error(evt.message || "AI agent pipeline failed.");
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        processLine(line);
+      }
+    }
+
+    if (buffer.trim()) {
+      processLine(buffer);
+    }
+  } catch (err) {
+    if (receivedBackendError) {
+      throw err;
+    }
+    streamError = err;
+  }
+
+  if (finalResult) {
+    return finalResult;
+  }
+
+  // If stream dropped right after completion, check if backend persisted the verification record
+  if (acquiredFileId) {
+    try {
+      const existing = await getVerification(acquiredFileId);
+      if (existing?.file_id) {
+        emitAgentCompletionsFromResult(existing, onEvent);
+        return existing;
+      }
+    } catch {
+      // Not persisted yet; proceed to standard fallback
     }
   }
 
-  if (!finalResult) {
-    throw new Error("Verification stream ended without returning a final result.");
+  // Fallback once to standard non-streaming verification endpoint
+  try {
+    return await verifyDocumentStandardFallback(file, onEvent);
+  } catch (fallbackErr) {
+    const fallbackMsg = extractApiError(fallbackErr);
+    throw new Error(
+      fallbackMsg ||
+        streamError?.message ||
+        "Verification could not be completed because the server stream closed prematurely."
+    );
   }
-
-  return finalResult;
 }
 
 export default apiClient;

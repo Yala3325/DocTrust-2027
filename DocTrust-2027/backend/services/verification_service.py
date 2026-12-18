@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 from datetime import datetime, timezone
@@ -120,7 +121,7 @@ def build_verification_graph(
             serialized = ocr_result.model_dump(mode="json")
             notify_meta = {k: v for k, v in serialized.items() if k != "cleaned_text"}
             _notify("ocr_extraction", "completed", notify_meta)
-            return {"ocr_extraction": serialized}
+            return {"ocr_extraction": serialized, "raw_bytes": b""}
         except (DocumentValidationError, DocumentProcessingError) as exc:
             _notify("ocr_extraction", "failed", {"error": exc.message})
             raise AgentPipelineError(
@@ -299,6 +300,9 @@ def execute_verification_pipeline(
     except Exception:
         remove_uploaded_file(tracked_store["stored_filename"])
         raise
+    finally:
+        initial_state["raw_bytes"] = b""
+        gc.collect()
 
     acquisition = DocumentAcquisitionResult.model_validate(
         final_state["document_acquisition"]

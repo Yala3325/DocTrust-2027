@@ -255,8 +255,9 @@ async def verify_document_stream(
         )
 
     def _worker() -> None:
-        worker_db = SessionLocal()
+        worker_db: Optional[Session] = None
         try:
+            worker_db = SessionLocal()
             result = execute_verification_pipeline(
                 filename=filename,
                 content=content,
@@ -278,6 +279,7 @@ async def verify_document_stream(
                 }
             )
         except Exception as exc:
+            logger.exception("Streaming verification worker error")
             event_queue.put(
                 {
                     "type": "error",
@@ -285,21 +287,56 @@ async def verify_document_stream(
                     "message": str(exc),
                 }
             )
+        except BaseException as exc:
+            logger.exception("Critical verification worker failure")
+            event_queue.put(
+                {
+                    "type": "error",
+                    "agent": "pipeline",
+                    "message": f"Verification worker interrupted ({type(exc).__name__}).",
+                }
+            )
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
         finally:
-            worker_db.close()
+            if worker_db is not None:
+                worker_db.close()
             event_queue.put(None)
 
     thread = threading.Thread(target=_worker, daemon=True)
     thread.start()
 
     def _event_stream() -> Generator[str, None, None]:
+        yield json.dumps({"type": "stream_ready"}) + "\n"
         while True:
-            event = event_queue.get()
+            try:
+                event = event_queue.get(timeout=4.0)
+            except queue.Empty:
+                yield json.dumps({"type": "heartbeat"}) + "\n"
+                continue
             if event is None:
                 break
-            yield json.dumps(event) + "\n"
+            try:
+                yield json.dumps(event, default=str) + "\n"
+            except Exception as exc:
+                logger.exception("Failed to serialize stream event")
+                yield json.dumps(
+                    {
+                        "type": "error",
+                        "agent": "pipeline",
+                        "message": f"Stream serialization error: {exc}",
+                    }
+                ) + "\n"
+                break
 
-    return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
+    return StreamingResponse(
+        _event_stream(),
+        media_type="application/x-ndjson",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/api/history", response_model=List[VerificationSummaryItem])

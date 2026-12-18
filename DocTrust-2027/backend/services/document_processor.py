@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import importlib.util
 import io
@@ -92,8 +93,64 @@ def sanitize_filename(filename: str) -> str:
     return cleaned[:150]
 
 
+def _get_linux_memory_limit_mb() -> Optional[float]:
+    """Read container cgroup memory limit or host MemAvailable in MB on Linux."""
+    candidates = (
+        Path("/sys/fs/cgroup/memory.max"),
+        Path("/sys/fs/cgroup/memory/memory.limit_in_bytes"),
+    )
+    for path in candidates:
+        try:
+            if path.exists():
+                raw = path.read_text(encoding="utf-8").strip()
+                if raw and raw != "max":
+                    val = int(raw)
+                    # Ignore absurd sentinel values like 9223372036854771712
+                    if 0 < val < (1 << 50):
+                        return val / (1024 * 1024)
+        except Exception:
+            pass
+
+    try:
+        meminfo = Path("/proc/meminfo")
+        if meminfo.exists():
+            for line in meminfo.read_text(encoding="utf-8").splitlines():
+                if line.startswith("MemAvailable:"):
+                    kb = int(line.split()[1])
+                    return kb / 1024.0
+    except Exception:
+        pass
+    return None
+
+
+def _should_use_cloud_ocr() -> bool:
+    """Choose low-memory Cloud Vision OCR on 512MB Render containers to prevent EasyOCR/PyTorch OOM restarts."""
+    from services.gemini_service import is_gemini_configured
+
+    mode = (os.getenv("OCR_ENGINE") or "auto").strip().lower()
+    if mode == "easyocr":
+        return False
+    if mode in {"gemini", "cloud"}:
+        return is_gemini_configured()
+
+    if not is_gemini_configured():
+        return False
+
+    if (os.getenv("RENDER") or "").strip().lower() in {"true", "1", "yes"}:
+        return True
+
+    mem_mb = _get_linux_memory_limit_mb()
+    if mem_mb is not None and mem_mb <= 1200.0:
+        return True
+
+    return False
+
+
 def check_ocr_availability() -> Tuple[bool, str]:
-    """Verify whether EasyOCR and image/PDF dependencies are installed without loading torch."""
+    """Verify OCR readiness without loading heavy PyTorch weights into memory."""
+    if _should_use_cloud_ocr():
+        return True, "Cloud Vision OCR + PyMuPDF active (low-memory safe mode)"
+
     required = ("easyocr", "fitz", "PIL", "numpy")
     missing = [pkg for pkg in required if importlib.util.find_spec(pkg) is None]
     if missing:
@@ -101,19 +158,73 @@ def check_ocr_availability() -> Tuple[bool, str]:
     return True, "EasyOCR and PyMuPDF available"
 
 
+def _resize_image_for_ocr(image: Image.Image, max_dim: int = 1600) -> Image.Image:
+    """Downscale oversized images cleanly so OCR stays accurate without spiking container RAM."""
+    width, height = image.size
+    largest = max(width, height)
+    if largest <= max_dim:
+        return image
+    scale = max_dim / float(largest)
+    new_size = (max(1, int(width * scale)), max(1, int(height * scale)))
+    return image.resize(new_size, Image.Resampling.LANCZOS)
+
+
 def get_ocr_reader() -> Any:
     """Lazily initialize and cache the EasyOCR reader instance."""
     global _ocr_reader
     with _ocr_lock:
         if _ocr_reader is None:
-            import easyocr
+            try:
+                import easyocr
 
-            logger.info("Initializing EasyOCR reader (en)...")
-            _ocr_reader = easyocr.Reader(["en"], gpu=False, verbose=False)
-            logger.info("EasyOCR reader initialized.")
+                try:
+                    import torch
+
+                    torch.set_num_threads(1)
+                except Exception:
+                    pass
+
+                logger.info("Initializing EasyOCR reader (en)...")
+                _ocr_reader = easyocr.Reader(["en"], gpu=False, verbose=False)
+                logger.info("EasyOCR reader initialized.")
+            except Exception as exc:
+                raise DocumentProcessingError(
+                    f"Unable to initialize OCR engine: {exc}", status_code=503
+                ) from exc
         return _ocr_reader
 
 
+def _run_cloud_vision_ocr(image: Image.Image) -> str:
+    """Encode a Pillow RGB image as compressed JPEG and run Gemini Vision OCR (~0 MB model RAM)."""
+    from services.gemini_service import GeminiExecutionError, gemini_service
+
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", quality=85, optimize=True)
+    jpeg_bytes = buf.getvalue()
+    buf.close()
+    try:
+        return gemini_service.extract_text_from_image_bytes(
+            image_bytes=jpeg_bytes,
+            mime_type="image/jpeg",
+        )
+    except GeminiExecutionError as exc:
+        raise DocumentProcessingError(str(exc), status_code=502) from exc
+
+
+def _ocr_pil_image(image: Image.Image) -> Tuple[str, str]:
+    """Run OCR using Cloud Vision OCR on memory-limited containers or EasyOCR on high-RAM hosts."""
+    from services.gemini_service import is_gemini_configured
+
+    if _should_use_cloud_ocr():
+        return _run_cloud_vision_ocr(image), "Gemini Vision OCR"
+
+    try:
+        return run_easyocr_on_array(np.array(image)), "EasyOCR"
+    except DocumentProcessingError:
+        if is_gemini_configured():
+            logger.warning("EasyOCR failed; falling back to Gemini Vision OCR.")
+            return _run_cloud_vision_ocr(image), "Gemini Vision OCR (Fallback)"
+        raise
 def validate_magic_bytes(content: bytes, ext: str) -> None:
     """Verify actual file bytes match the declared extension."""
     if ext == ".pdf":
@@ -141,8 +252,16 @@ def validate_magic_bytes(content: bytes, ext: str) -> None:
 def run_easyocr_on_array(image_array: np.ndarray) -> str:
     """Run EasyOCR on an RGB numpy array safely across concurrent requests."""
     reader = get_ocr_reader()
-    with _ocr_lock:
-        results: List[Any] = reader.readtext(image_array, detail=0, paragraph=True)
+    try:
+        with _ocr_lock:
+            results: List[Any] = reader.readtext(image_array, detail=0, paragraph=True)
+    except MemoryError as exc:
+        raise DocumentProcessingError(
+            "Insufficient server memory while running OCR on this image. Please upload a smaller image or text PDF.",
+            status_code=503,
+        ) from exc
+    except Exception as exc:
+        raise DocumentProcessingError(f"OCR processing failed: {exc}") from exc
     lines = [str(line).strip() for line in results if str(line).strip()]
     return "\n".join(lines)
 
@@ -171,6 +290,7 @@ def extract_pdf_text(content: bytes) -> Tuple[str, int, str, List[str]]:
     warnings: List[str] = []
     used_pymupdf = False
     used_ocr = False
+    ocr_engine_label = "EasyOCR"
 
     try:
         for index, page in enumerate(doc):
@@ -179,9 +299,14 @@ def extract_pdf_text(content: bytes) -> Tuple[str, int, str, List[str]]:
                 used_pymupdf = True
                 page_texts.append(f"--- Page {index + 1} ---\n{raw_text}")
             else:
-                pix = page.get_pixmap(matrix=fitz.Matrix(2.0, 2.0), alpha=False)
-                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                ocr_text = run_easyocr_on_array(np.array(img)).strip()
+                pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+                img = _resize_image_for_ocr(
+                    Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                )
+                del pix
+                ocr_text, ocr_engine_label = _ocr_pil_image(img)
+                ocr_text = ocr_text.strip()
+                del img
                 if ocr_text:
                     used_ocr = True
                     page_texts.append(f"--- Page {index + 1} (OCR) ---\n{ocr_text}")
@@ -192,12 +317,14 @@ def extract_pdf_text(content: bytes) -> Tuple[str, int, str, List[str]]:
                     warnings.append(f"Page {index + 1} yielded no extractable text or OCR output.")
     finally:
         doc.close()
+        if used_ocr:
+            gc.collect()
 
     combined = "\n\n".join(page_texts).strip()
     if used_pymupdf and used_ocr:
-        method = "PyMuPDF + EasyOCR (Hybrid)"
+        method = f"PyMuPDF + {ocr_engine_label} (Hybrid)"
     elif used_ocr:
-        method = "EasyOCR (Scanned PDF)"
+        method = f"{ocr_engine_label} (Scanned PDF)"
     else:
         method = "PyMuPDF"
 
@@ -205,23 +332,25 @@ def extract_pdf_text(content: bytes) -> Tuple[str, int, str, List[str]]:
 
 
 def extract_image_text(content: bytes) -> Tuple[str, int, str, List[str]]:
-    """Validate an image via Pillow and extract text using EasyOCR."""
+    """Validate an image via Pillow and extract text using memory-safe OCR."""
     try:
         with Image.open(io.BytesIO(content)) as probe:
             probe.verify()
         with Image.open(io.BytesIO(content)) as img:
-            normalized = ImageOps.exif_transpose(img).convert("RGB")
-            image_array = np.array(normalized)
+            normalized = _resize_image_for_ocr(ImageOps.exif_transpose(img).convert("RGB"))
+            extracted, engine_label = _ocr_pil_image(normalized)
+            extracted = extracted.strip()
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise DocumentProcessingError(
             f"Corrupted or unreadable image file ({exc})."
         ) from exc
+    finally:
+        gc.collect()
 
-    extracted = run_easyocr_on_array(image_array).strip()
     warnings: List[str] = []
     if len(extracted) < 20:
         warnings.append("Very short OCR text extracted; image resolution or contrast may be low.")
-    return extracted, 1, "EasyOCR", warnings
+    return extracted, 1, engine_label, warnings
 
 
 def extract_txt_text(content: bytes) -> Tuple[str, int, str, List[str]]:
