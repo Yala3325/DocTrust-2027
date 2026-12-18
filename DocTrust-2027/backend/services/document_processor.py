@@ -139,9 +139,10 @@ def validate_magic_bytes(content: bytes, ext: str) -> None:
 
 
 def run_easyocr_on_array(image_array: np.ndarray) -> str:
-    """Run EasyOCR on an RGB numpy array and join detected text lines."""
+    """Run EasyOCR on an RGB numpy array safely across concurrent requests."""
     reader = get_ocr_reader()
-    results: List[Any] = reader.readtext(image_array, detail=0, paragraph=True)
+    with _ocr_lock:
+        results: List[Any] = reader.readtext(image_array, detail=0, paragraph=True)
     lines = [str(line).strip() for line in results if str(line).strip()]
     return "\n".join(lines)
 

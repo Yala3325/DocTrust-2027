@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   FileCheck2,
   ShieldAlert,
@@ -30,27 +30,59 @@ import EmptyState from "../components/EmptyState";
 import ErrorMessage from "../components/ErrorMessage";
 import LoadingSkeleton, { MetricSkeletonRow } from "../components/LoadingSkeleton";
 
-export default function AnalyticsPage() {
+export default function AnalyticsPage({ offline = false, waking = false }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const wasUnavailableRef = useRef(offline || waking);
 
-  const fetchAnalytics = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const fetchAnalytics = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const res = await getAnalytics();
       setData(res);
+      setError("");
     } catch (err) {
-      setError(extractApiError(err));
+      if (!silent) {
+        setError(extractApiError(err));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     fetchAnalytics();
   }, [fetchAnalytics]);
+
+  useEffect(() => {
+    const isUnavailable = offline || waking;
+    if (wasUnavailableRef.current && !isUnavailable) {
+      fetchAnalytics({ silent: Boolean(data) });
+    }
+    wasUnavailableRef.current = isUnavailable;
+  }, [offline, waking, fetchAnalytics, data]);
+
+  useEffect(() => {
+    const syncIfActive = () => {
+      if (!document.hidden && !offline && !waking) {
+        fetchAnalytics({ silent: true });
+      }
+    };
+    const intervalId = setInterval(syncIfActive, 20000);
+    window.addEventListener("focus", syncIfActive);
+    document.addEventListener("visibilitychange", syncIfActive);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", syncIfActive);
+      document.removeEventListener("visibilitychange", syncIfActive);
+    };
+  }, [offline, waking, fetchAnalytics]);
 
   const hasData = (data?.total_processed || 0) > 0;
 

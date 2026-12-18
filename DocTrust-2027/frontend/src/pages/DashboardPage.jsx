@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   FileCheck2,
@@ -32,27 +32,59 @@ import EmptyState from "../components/EmptyState";
 import ErrorMessage from "../components/ErrorMessage";
 import LoadingSkeleton, { MetricSkeletonRow } from "../components/LoadingSkeleton";
 
-export default function DashboardPage() {
+export default function DashboardPage({ offline = false, waking = false }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const wasUnavailableRef = useRef(offline || waking);
 
-  const fetchDashboard = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const fetchDashboard = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       const res = await getDashboard();
       setData(res);
+      setError("");
     } catch (err) {
-      setError(extractApiError(err));
+      if (!silent) {
+        setError(extractApiError(err));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     fetchDashboard();
   }, [fetchDashboard]);
+
+  useEffect(() => {
+    const isUnavailable = offline || waking;
+    if (wasUnavailableRef.current && !isUnavailable) {
+      fetchDashboard({ silent: Boolean(data) });
+    }
+    wasUnavailableRef.current = isUnavailable;
+  }, [offline, waking, fetchDashboard, data]);
+
+  useEffect(() => {
+    const syncIfActive = () => {
+      if (!document.hidden && !offline && !waking) {
+        fetchDashboard({ silent: true });
+      }
+    };
+    const intervalId = setInterval(syncIfActive, 20000);
+    window.addEventListener("focus", syncIfActive);
+    document.addEventListener("visibilitychange", syncIfActive);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", syncIfActive);
+      document.removeEventListener("visibilitychange", syncIfActive);
+    };
+  }, [offline, waking, fetchDashboard]);
 
   const hasRecords = (data?.total_documents || 0) > 0;
 

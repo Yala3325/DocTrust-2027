@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ShieldAlert, Play } from "lucide-react";
+import { ShieldAlert, Play, RefreshCw } from "lucide-react";
 
 import { verifyDocumentStream } from "../services/api";
 import { useToast } from "../components/ToastNotification";
@@ -42,7 +42,7 @@ function buildAgentDetail(agentKey, status, payload) {
   }
 }
 
-export default function VerifyDocumentPage({ health, offline }) {
+export default function VerifyDocumentPage({ health, loading, waking, offline }) {
   const navigate = useNavigate();
   const { showToast } = useToast();
 
@@ -52,7 +52,8 @@ export default function VerifyDocumentPage({ health, offline }) {
   const [agentStates, setAgentStates] = useState(createInitialAgentStates);
   const [pipelineError, setPipelineError] = useState("");
 
-  const geminiUnavailable = !offline && health && !health.gemini_configured;
+  const geminiUnavailable =
+    !offline && !loading && !waking && Boolean(health) && !health.gemini_configured;
 
   const resetPipeline = () => {
     setAgentStates(createInitialAgentStates());
@@ -131,6 +132,18 @@ export default function VerifyDocumentPage({ health, offline }) {
           </span>
         ))}
       </div>
+
+      {(loading || waking) && (
+        <div className="rounded-2xl bg-[#2563EB]/8 border border-[#2563EB]/25 p-4 flex items-start gap-3">
+          <RefreshCw className="w-5 h-5 text-[#2563EB] shrink-0 mt-0.5 animate-spin" />
+          <div className="text-sm text-[#172B4D]">
+            <p className="font-bold">Waking Cloud Verification Engine...</p>
+            <p className="text-[#68768B] mt-0.5">
+              Connecting to the GovTrust 2027 backend service. Cold starts on cloud instances can take 20–45 seconds; verification will run automatically once ready.
+            </p>
+          </div>
+        </div>
+      )}
 
       {geminiUnavailable && (
         <div className="rounded-2xl bg-[#F2A43A]/10 border border-[#F2A43A]/35 p-4 flex items-start gap-3">

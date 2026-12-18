@@ -19,7 +19,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from database import check_db_connection, get_database_backend_label, get_db, init_db
+from database import (
+    SessionLocal,
+    check_db_connection,
+    get_database_backend_label,
+    get_db,
+    init_db,
+)
 from models import Verification
 from schemas import (
     ActivityPoint,
@@ -90,10 +96,12 @@ app = FastAPI(
 
 raw_origins = os.getenv(
     "ALLOWED_ORIGINS",
-    "http://localhost:5173,http://127.0.0.1:5173",
+    "http://localhost:5173,http://127.0.0.1:5173,https://doctrust-2027.vercel.app",
 )
 allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
-allowed_origin_regex = (os.getenv("ALLOWED_ORIGIN_REGEX") or "").strip() or None
+allowed_origin_regex = (
+    os.getenv("ALLOWED_ORIGIN_REGEX") or r"^https://.*\.vercel\.app$"
+).strip() or None
 
 app.add_middleware(
     CORSMiddleware,
@@ -224,7 +232,6 @@ async def verify_document(
 @app.post("/api/verify/stream")
 async def verify_document_stream(
     file: UploadFile = File(...),
-    db: Session = Depends(get_db),
 ):
     """Stream real-time NDJSON events reflecting actual backend 6-agent execution."""
     if not is_gemini_configured():
@@ -248,11 +255,12 @@ async def verify_document_stream(
         )
 
     def _worker() -> None:
+        worker_db = SessionLocal()
         try:
             result = execute_verification_pipeline(
                 filename=filename,
                 content=content,
-                db=db,
+                db=worker_db,
                 progress_callback=_progress,
             )
             event_queue.put(
@@ -278,6 +286,7 @@ async def verify_document_stream(
                 }
             )
         finally:
+            worker_db.close()
             event_queue.put(None)
 
     thread = threading.Thread(target=_worker, daemon=True)

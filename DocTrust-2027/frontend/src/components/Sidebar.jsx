@@ -19,13 +19,46 @@ const NAV_ITEMS = [
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
-export default function Sidebar({ health, offline, mobileOpen, onClose }) {
-  const isOnline = !offline && health?.backend_status === "online";
-  const isFullyReady = isOnline && health?.gemini_configured;
+export default function Sidebar({
+  health,
+  loading,
+  waking,
+  offline,
+  mobileOpen,
+  onClose,
+}) {
+  const isConnecting = loading || waking;
+  const isOnline = !offline && !isConnecting && health?.backend_status === "online";
+  const isFullyReady = isOnline && Boolean(health?.gemini_configured);
+
+  const dotClass = isConnecting
+    ? "bg-[#4779EA] animate-pulse"
+    : isFullyReady
+    ? "bg-[#16A36A] shadow-[0_0_8px_#16A36A]"
+    : isOnline
+    ? "bg-[#F2A43A] shadow-[0_0_8px_#F2A43A]"
+    : "bg-[#E64D5A]";
+
+  const statusText = waking
+    ? "Waking Server..."
+    : loading
+    ? "Connecting..."
+    : isFullyReady
+    ? "System Online"
+    : isOnline
+    ? "AI Key Pending"
+    : "Backend Offline";
+
+  const subStatusText = isConnecting
+    ? "Cold-start wakeup in progress"
+    : isFullyReady
+    ? "6 LangGraph agents ready"
+    : isOnline
+    ? "Configure GEMINI_API_KEY"
+    : "Retrying connection...";
 
   return (
     <>
-      {/* Mobile backdrop */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-30 bg-[#102D54]/50 backdrop-blur-xs lg:hidden"
@@ -38,7 +71,6 @@ export default function Sidebar({ health, offline, mobileOpen, onClose }) {
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
-        {/* Top Branding & Nav */}
         <div>
           <div className="flex items-center justify-between px-6 py-6 border-b border-white/10">
             <div className="flex items-center gap-3">
@@ -91,26 +123,13 @@ export default function Sidebar({ health, offline, mobileOpen, onClose }) {
           </div>
         </div>
 
-        {/* Bottom Status & User Profile */}
         <div className="p-4 space-y-3 border-t border-white/10">
           <div className="rounded-xl bg-white/[0.07] border border-white/10 px-3.5 py-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span
-                  className={`w-2.5 h-2.5 rounded-full ${
-                    isFullyReady
-                      ? "bg-[#16A36A] shadow-[0_0_8px_#16A36A]"
-                      : isOnline
-                      ? "bg-[#F2A43A] shadow-[0_0_8px_#F2A43A]"
-                      : "bg-[#E64D5A]"
-                  }`}
-                />
+                <span className={`w-2.5 h-2.5 rounded-full ${dotClass}`} />
                 <span className="text-xs font-semibold text-white">
-                  {isFullyReady
-                    ? "System Online"
-                    : isOnline
-                    ? "AI Key Pending"
-                    : "Backend Offline"}
+                  {statusText}
                 </span>
               </div>
               <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/10 text-slate-200">
@@ -118,11 +137,7 @@ export default function Sidebar({ health, offline, mobileOpen, onClose }) {
               </span>
             </div>
             <p className="text-[11px] text-slate-300/75 mt-1">
-              {isFullyReady
-                ? "6 LangGraph agents ready"
-                : isOnline
-                ? "Configure GEMINI_API_KEY"
-                : "Start FastAPI server"}
+              {subStatusText}
             </p>
           </div>
 

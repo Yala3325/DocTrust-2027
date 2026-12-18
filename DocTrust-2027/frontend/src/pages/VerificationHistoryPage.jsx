@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search, Filter, ArrowUpDown, Plus, ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -13,12 +13,13 @@ import ConfirmationModal from "../components/ConfirmationModal";
 
 const PAGE_SIZE = 8;
 
-export default function VerificationHistoryPage() {
+export default function VerificationHistoryPage({ offline = false, waking = false }) {
   const { showToast } = useToast();
 
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const wasUnavailableRef = useRef(offline || waking);
 
   const [search, setSearch] = useState("");
   const [riskFilter, setRiskFilter] = useState("ALL");
@@ -29,22 +30,56 @@ export default function VerificationHistoryPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchHistory = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const data = await getHistory({ sort: sortOrder });
-      setRecords(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setError(extractApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [sortOrder]);
+  const fetchHistory = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
+      try {
+        const data = await getHistory({ sort: sortOrder });
+        setRecords(Array.isArray(data) ? data : []);
+        setError("");
+      } catch (err) {
+        if (!silent) {
+          setError(extractApiError(err));
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [sortOrder]
+  );
 
   useEffect(() => {
     fetchHistory();
   }, [fetchHistory]);
+
+  useEffect(() => {
+    const isUnavailable = offline || waking;
+    if (wasUnavailableRef.current && !isUnavailable) {
+      fetchHistory({ silent: records.length > 0 });
+    }
+    wasUnavailableRef.current = isUnavailable;
+  }, [offline, waking, fetchHistory, records.length]);
+
+  useEffect(() => {
+    const syncIfActive = () => {
+      if (!document.hidden && !offline && !waking) {
+        fetchHistory({ silent: true });
+      }
+    };
+    const intervalId = setInterval(syncIfActive, 20000);
+    window.addEventListener("focus", syncIfActive);
+    document.addEventListener("visibilitychange", syncIfActive);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", syncIfActive);
+      document.removeEventListener("visibilitychange", syncIfActive);
+    };
+  }, [offline, waking, fetchHistory]);
 
   const availableDocTypes = useMemo(() => {
     const types = new Set(records.map((r) => r.document_type).filter(Boolean));

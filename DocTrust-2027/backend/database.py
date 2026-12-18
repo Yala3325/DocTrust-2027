@@ -1,10 +1,10 @@
-"""Database engine and session configuration for GovTrust 2027 (SQLite & PostgreSQL)."""
+"""Database engine and session configuration for GovTrust 2027 (SQLite WAL & PostgreSQL)."""
 
 import os
 from pathlib import Path
 from typing import Generator
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -27,9 +27,22 @@ IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 engine_kwargs = {"pool_pre_ping": True}
 if IS_SQLITE:
-    engine_kwargs["connect_args"] = {"check_same_thread": False}
+    engine_kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+else:
+    engine_kwargs["pool_size"] = 10
+    engine_kwargs["max_overflow"] = 20
 
 engine = create_engine(DATABASE_URL, **engine_kwargs)
+
+if IS_SQLITE:
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_wal(dbapi_connection, _connection_record) -> None:
+        """Enable WAL mode and busy timeout for safe multi-device concurrent requests."""
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL;")
+        cursor.execute("PRAGMA synchronous=NORMAL;")
+        cursor.execute("PRAGMA busy_timeout=15000;")
+        cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -63,4 +76,4 @@ def check_db_connection() -> bool:
 
 def get_database_backend_label() -> str:
     """Return human-readable database backend name without exposing credentials."""
-    return "SQLite (doctrust.db)" if IS_SQLITE else "PostgreSQL (DATABASE_URL)"
+    return "SQLite WAL (doctrust.db)" if IS_SQLITE else "PostgreSQL (DATABASE_URL)"

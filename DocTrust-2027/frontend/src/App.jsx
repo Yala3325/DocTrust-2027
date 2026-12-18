@@ -14,16 +14,16 @@ import SettingsPage from "./pages/SettingsPage";
 
 const ROUTE_TITLES = [
   { path: "/", title: "Operations Dashboard" },
-  { path: "/verify", title: "Verify New Document" },
+  { path: "/verify", title: "Verify Government Document" },
   { path: "/results", title: "Verification Results" },
   { path: "/history", title: "Verification History" },
-  { path: "/analytics", title: "Risk & Compliance Analytics" },
+  { path: "/analytics", title: "Fraud Intelligence Analytics" },
   { path: "/settings", title: "System Settings & Health" },
 ];
 
 function AppShell() {
   const location = useLocation();
-  const { health, loading, offline, refresh } = useHealth(30000);
+  const { health, loading, waking, offline, refresh } = useHealth(30000);
 
   const matched =
     ROUTE_TITLES.find((r) =>
@@ -31,22 +31,44 @@ function AppShell() {
     ) || ROUTE_TITLES[0];
 
   return (
-    <Layout health={health} offline={offline} pageTitle={matched.title}>
+    <Layout
+      health={health}
+      loading={loading}
+      waking={waking}
+      offline={offline}
+      pageTitle={matched.title}
+    >
       <Routes>
-        <Route path="/" element={<DashboardPage />} />
+        <Route
+          path="/"
+          element={<DashboardPage offline={offline} waking={waking} />}
+        />
         <Route
           path="/verify"
-          element={<VerifyDocumentPage health={health} offline={offline} />}
+          element={
+            <VerifyDocumentPage
+              health={health}
+              loading={loading}
+              waking={waking}
+              offline={offline}
+            />
+          }
         />
         <Route path="/results/:fileId" element={<VerificationResultsPage />} />
-        <Route path="/history" element={<VerificationHistoryPage />} />
-        <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route
+          path="/history"
+          element={<VerificationHistoryPage offline={offline} waking={waking} />}
+        />
+        <Route
+          path="/analytics"
+          element={<AnalyticsPage offline={offline} waking={waking} />}
+        />
         <Route
           path="/settings"
           element={
             <SettingsPage
               health={health}
-              loading={loading}
+              loading={loading || waking}
               offline={offline}
               onRefresh={refresh}
             />

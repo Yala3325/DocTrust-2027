@@ -2,13 +2,22 @@ import React, { useState } from "react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 
-export default function Layout({ health, offline, pageTitle, children }) {
+export default function Layout({
+  health,
+  loading,
+  waking,
+  offline,
+  pageTitle,
+  children,
+}) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
     <div className="min-h-screen flex bg-[#F4F7FC]">
       <Sidebar
         health={health}
+        loading={loading}
+        waking={waking}
         offline={offline}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
@@ -18,6 +27,8 @@ export default function Layout({ health, offline, pageTitle, children }) {
         <Topbar
           onOpenMenu={() => setMobileOpen(true)}
           health={health}
+          loading={loading}
+          waking={waking}
           offline={offline}
           title={pageTitle}
         />
